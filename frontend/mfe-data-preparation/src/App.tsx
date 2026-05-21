@@ -1,0 +1,6 @@
+﻿import React from 'react';
+import { AppBar, Box, Button, Card, CardContent, Chip, CssBaseline, Grid, Stack, Toolbar, Typography } from '@mui/material';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import './styles.css';
+const queryClient = new QueryClient();
+export default function App() { return <QueryClientProvider client={queryClient}><CssBaseline /><Box className='app'><AppBar position='static' color='default' elevation={1}><Toolbar><Typography variant='h6' sx={{ flex: 1 }}>Data Preparation Studio</Typography><Chip label='pre-ML local MVP' color='primary' size='small' /></Toolbar></AppBar><main><Stack spacing={2}><Typography variant='h4'>Data Preparation Studio</Typography><Typography color='text.secondary'>Notebook-first enterprise data workflows with local API integration points.</Typography><div className='grid'><Card className='panel'><CardContent><Typography variant='h6'>Transformation library</Typography>{['Filter','Join','Aggregate','Column rename','Smart date parse'].map(x => <Chip key={x} label={x} sx={{ m: .5 }}/>)}</CardContent></Card><Card className='panel'><CardContent><Typography variant='h6'>Generated SQL preview</Typography><pre>SELECT region, SUM(amount) FROM orders GROUP BY region</pre></CardContent></Card></div></Stack></main></Box></QueryClientProvider>; }

@@ -1,0 +1,6 @@
+﻿import React from 'react';
+import { AppBar, Box, Button, Card, CardContent, Chip, CssBaseline, Grid, Stack, Toolbar, Typography } from '@mui/material';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import './styles.css';
+const queryClient = new QueryClient();
+export default function App() { return <QueryClientProvider client={queryClient}><CssBaseline /><Box className='app'><AppBar position='static' color='default' elevation={1}><Toolbar><Typography variant='h6' sx={{ flex: 1 }}>Unified Data Platform</Typography><Chip label='pre-ML local MVP' color='primary' size='small' /></Toolbar></AppBar><main><Stack spacing={2}><Typography variant='h4'>Unified Data Platform</Typography><Typography color='text.secondary'>Notebook-first enterprise data workflows with local API integration points.</Typography><Grid container spacing={2}>{['Source Onboarding','Dataset Explorer','Pipeline Builder','Data Preparation','SQL Editor','Notebook Studio','Storage','Monitoring'].map((item) => <Grid item xs={12} md={3} key={item}><Card className='panel'><CardContent><Typography variant='h6'>{item}</Typography><Typography variant='body2' color='text.secondary'>Federated module route ready.</Typography><Button sx={{ mt: 1 }} variant='contained'>Open</Button></CardContent></Card></Grid>)}</Grid></Stack></main></Box></QueryClientProvider>; }

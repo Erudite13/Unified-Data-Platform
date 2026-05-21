@@ -1,0 +1,5 @@
+﻿export const EXCHANGE = "udp.pipeline";
+export const QUEUES = { ingestion: "udp.ingestion", parsing: "udp.parsing", quality: "udp.quality", normalization: "udp.normalization", profiling: "udp.profiling", recipes: "udp.recipes", notebooks: "udp.notebooks", storage: "udp.storage", notifications: "udp.notifications" } as const;
+export type PipelineEventType = "dataset.ingested" | "dataset.parsed" | "dataset.quality.checked" | "dataset.normalized" | "dataset.profiled" | "recipe.executed" | "notebook.executed" | "dataset.published" | "job.failed" | "notification.created";
+export interface PipelineEvent<TPayload = Record<string, unknown>> { eventId: string; eventType: PipelineEventType; correlationId: string; tenantId: string; projectId: string; datasetId: string; jobId: string; timestamp: string; producer: string; payload: TPayload; error?: { code: string; message: string; details?: unknown } | null; }
+export function nextRoutingKey(eventType: PipelineEventType): string { return eventType; }

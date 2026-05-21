@@ -1,0 +1,6 @@
+﻿import React from 'react';
+import { AppBar, Box, Button, Card, CardContent, Chip, CssBaseline, Grid, Stack, Toolbar, Typography } from '@mui/material';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import './styles.css';
+const queryClient = new QueryClient();
+export default function App() { return <QueryClientProvider client={queryClient}><CssBaseline /><Box className='app'><AppBar position='static' color='default' elevation={1}><Toolbar><Typography variant='h6' sx={{ flex: 1 }}>Pipeline Builder</Typography><Chip label='pre-ML local MVP' color='primary' size='small' /></Toolbar></AppBar><main><Stack spacing={2}><Typography variant='h4'>Pipeline Builder</Typography><Typography color='text.secondary'>Notebook-first enterprise data workflows with local API integration points.</Typography><div className='grid'><Card className='panel'><CardContent><Typography variant='h6'>Visual DAG</Typography><Typography>Ingestion -> Parsing -> Quality -> Normalization -> Profiling -> Recipes -> Notebook -> Storage</Typography><Button variant='contained'>Run pipeline</Button></CardContent></Card><Card className='panel'><CardContent><Typography variant='h6'>Execution states</Typography><Chip label='profiled' color='success'/><Chip label='recipe queued' sx={{ ml: 1 }}/></CardContent></Card></div></Stack></main></Box></QueryClientProvider>; }

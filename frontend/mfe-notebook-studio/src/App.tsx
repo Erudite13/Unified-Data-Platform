@@ -1,0 +1,6 @@
+﻿import React from 'react';
+import { AppBar, Box, Button, Card, CardContent, Chip, CssBaseline, Grid, Stack, Toolbar, Typography } from '@mui/material';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import './styles.css';
+const queryClient = new QueryClient();
+export default function App() { return <QueryClientProvider client={queryClient}><CssBaseline /><Box className='app'><AppBar position='static' color='default' elevation={1}><Toolbar><Typography variant='h6' sx={{ flex: 1 }}>Notebook Studio</Typography><Chip label='pre-ML local MVP' color='primary' size='small' /></Toolbar></AppBar><main><Stack spacing={2}><Typography variant='h4'>Notebook Studio</Typography><Typography color='text.secondary'>Notebook-first enterprise data workflows with local API integration points.</Typography><Stack spacing={2}><Card className='panel'><CardContent><Stack direction='row' gap={1}><Chip label='SQL' color='primary'/><Chip label='Python'/></Stack><textarea rows={6} defaultValue={'%sql\nSELECT * FROM sample_orders LIMIT 20'}/><Button variant='contained' sx={{ mt: 1 }}>Run cell</Button></CardContent></Card><Card className='panel'><CardContent><Typography variant='h6'>Execution output</Typography><pre>Returned 20 rows</pre></CardContent></Card></Stack></Stack></main></Box></QueryClientProvider>; }

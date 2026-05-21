@@ -1,0 +1,6 @@
+﻿import React from 'react';
+import { AppBar, Box, Button, Card, CardContent, Chip, CssBaseline, Grid, Stack, Toolbar, Typography } from '@mui/material';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import './styles.css';
+const queryClient = new QueryClient();
+export default function App() { return <QueryClientProvider client={queryClient}><CssBaseline /><Box className='app'><AppBar position='static' color='default' elevation={1}><Toolbar><Typography variant='h6' sx={{ flex: 1 }}>Storage Management</Typography><Chip label='pre-ML local MVP' color='primary' size='small' /></Toolbar></AppBar><main><Stack spacing={2}><Typography variant='h4'>Storage Management</Typography><Typography color='text.secondary'>Notebook-first enterprise data workflows with local API integration points.</Typography><div className='grid'><Card className='panel'><CardContent><Typography variant='h6'>Publish curated dataset</Typography><select><option>ClickHouse</option><option>Elasticsearch</option><option>PostgreSQL</option></select><Button variant='contained' sx={{ mt: 1 }}>Publish</Button></CardContent></Card><Card className='panel'><CardContent><Typography variant='h6'>Delivery history</Typography><Typography>curated_orders -> ClickHouse succeeded</Typography></CardContent></Card></div></Stack></main></Box></QueryClientProvider>; }
