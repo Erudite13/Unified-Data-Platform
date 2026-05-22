@@ -2,3 +2,4 @@
   - "backend/*"
   - "frontend/*"
   - "shared/*"
+  - "workers/*"
