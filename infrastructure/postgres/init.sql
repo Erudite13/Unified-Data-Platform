@@ -202,3 +202,19 @@ CREATE TABLE IF NOT EXISTS flow_runs (
 CREATE INDEX idx_flow_runs_flow_id ON flow_runs(flow_id);
 CREATE INDEX idx_flow_runs_status  ON flow_runs(status);
 CREATE INDEX idx_flow_runs_org_id  ON flow_runs(org_id);
+
+-- ── Notebooks ─────────────────────────────────────────────────────────────────
+
+CREATE TABLE IF NOT EXISTS notebooks (
+  id          UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  org_id      UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  project_id  UUID NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  name        TEXT NOT NULL,
+  cells_json  JSONB NOT NULL DEFAULT '[]',
+  created_by  UUID REFERENCES users(id),
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (project_id, name)
+);
+CREATE INDEX idx_notebooks_org_id     ON notebooks(org_id);
+CREATE INDEX idx_notebooks_project_id ON notebooks(project_id);
