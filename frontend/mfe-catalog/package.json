@@ -1,0 +1,13 @@
+{
+  "name": "@udp/mfe-catalog",
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": { "dev": "vite --host 0.0.0.0 --port 3009", "build": "tsc && vite build", "preview": "vite preview --host 0.0.0.0 --port 3009" },
+  "dependencies": {
+    "@emotion/react": "^11.14.0", "@emotion/styled": "^11.14.0",
+    "@mui/icons-material": "^6.2.1", "@mui/material": "^6.2.1",
+    "@originjs/vite-plugin-federation": "^1.3.6", "@vitejs/plugin-react": "^4.3.4",
+    "react": "^18.3.1", "react-dom": "^18.3.1", "zustand": "^5.0.2"
+  },
+  "devDependencies": { "@types/react": "^18.3.18", "@types/react-dom": "^18.3.5", "typescript": "^5.7.2" }
+}

@@ -1,27 +1,34 @@
-﻿name: unified-data-platform
+name: unified-data-platform
 services:
+
+  # ── Infrastructure ──────────────────────────────────────────────────────────
+
   postgres:
     image: postgres:16-alpine
     environment: { POSTGRES_DB: udp, POSTGRES_USER: udp, POSTGRES_PASSWORD: udp }
     ports: ["5432:5432"]
     volumes: ["postgres-data:/var/lib/postgresql/data", "./postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro"]
     healthcheck: { test: ["CMD-SHELL", "pg_isready -U udp -d udp"], interval: 10s, timeout: 5s, retries: 10 }
+
   clickhouse:
     image: clickhouse/clickhouse-server:24.12-alpine
     ports: ["8123:8123", "9000:9000"]
     volumes: ["clickhouse-data:/var/lib/clickhouse", "./clickhouse/init.sql:/docker-entrypoint-initdb.d/init.sql:ro"]
     healthcheck: { test: ["CMD", "wget", "--spider", "-q", "http://localhost:8123/ping"], interval: 10s, timeout: 5s, retries: 10 }
+
   elasticsearch:
     image: docker.elastic.co/elasticsearch/elasticsearch:8.17.0
     environment: { discovery.type: single-node, xpack.security.enabled: "false", ES_JAVA_OPTS: "-Xms512m -Xmx512m" }
     ports: ["9200:9200"]
     healthcheck: { test: ["CMD-SHELL", "curl -fsS http://localhost:9200/_cluster/health || exit 1"], interval: 15s, timeout: 10s, retries: 20 }
+
   rabbitmq:
     image: rabbitmq:4-management-alpine
     environment: { RABBITMQ_DEFAULT_USER: udp, RABBITMQ_DEFAULT_PASS: udp }
     ports: ["5672:5672", "15672:15672"]
     volumes: ["./rabbitmq/definitions.json:/etc/rabbitmq/definitions.json:ro", "./rabbitmq/rabbitmq.conf:/etc/rabbitmq/rabbitmq.conf:ro"]
     healthcheck: { test: ["CMD", "rabbitmq-diagnostics", "ping"], interval: 10s, timeout: 5s, retries: 10 }
+
   minio:
     image: minio/minio:RELEASE.2024-12-18T13-15-44Z
     command: server /data --console-address ":9001"
@@ -29,159 +36,293 @@ services:
     ports: ["9002:9000", "9001:9001"]
     volumes: ["minio-data:/data"]
     healthcheck: { test: ["CMD", "mc", "ready", "local"], interval: 10s, timeout: 5s, retries: 10 }
+
   redis:
     image: redis:7-alpine
     ports: ["6379:6379"]
     healthcheck: { test: ["CMD", "redis-cli", "ping"], interval: 10s, timeout: 5s, retries: 10 }
+
   jupyter-kernel-gateway:
     image: jupyter/base-notebook:python-3.12
     command: sh -c "pip install jupyter_kernel_gateway && jupyter kernelgateway --KernelGatewayApp.ip=0.0.0.0 --KernelGatewayApp.port=8888 --KernelGatewayApp.allow_origin='*'"
     ports: ["8888:8888"]
     healthcheck: { test: ["CMD-SHELL", "wget --spider -q http://localhost:8888/api || exit 1"], interval: 20s, timeout: 10s, retries: 15 }
+
+  # ── Kafka ───────────────────────────────────────────────────────────────────
+
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.6.0
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+    ports: ["2181:2181"]
+    healthcheck:
+      test: ["CMD-SHELL", "echo ruok | nc localhost 2181 | grep imok"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  kafka:
+    image: confluentinc/cp-kafka:7.6.0
+    depends_on:
+      zookeeper: { condition: service_healthy }
+    ports:
+      - "9092:9092"
+      - "29092:29092"
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: "zookeeper:2181"
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: "PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT"
+      KAFKA_ADVERTISED_LISTENERS: "PLAINTEXT://kafka:9092,PLAINTEXT_HOST://localhost:29092"
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+      KAFKA_LOG_RETENTION_HOURS: 168
+    healthcheck:
+      test: ["CMD-SHELL", "kafka-topics --bootstrap-server localhost:9092 --list"]
+      interval: 15s
+      timeout: 10s
+      retries: 15
+
+  kafka-ui:
+    image: provectuslabs/kafka-ui:latest
+    depends_on:
+      kafka: { condition: service_healthy }
+    ports: ["8099:8080"]
+    environment:
+      KAFKA_CLUSTERS_0_NAME: local
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: "kafka:9092"
+      KAFKA_CLUSTERS_0_ZOOKEEPER: "zookeeper:2181"
+
+  # ── Apache Spark ────────────────────────────────────────────────────────────
+
+  spark-master:
+    build: { context: ./spark, dockerfile: Dockerfile }
+    environment:
+      SPARK_MODE: master
+      SPARK_MASTER_HOST: spark-master
+      SPARK_MASTER_PORT: 7077
+      SPARK_MASTER_WEBUI_PORT: 8082
+      MINIO_ACCESS_KEY: udpminio
+      MINIO_SECRET_KEY: udpminiopass
+      MINIO_ENDPOINT: http://minio:9000
+    ports:
+      - "7077:7077"
+      - "18080:8082"
+      - "6066:6066"
+    depends_on:
+      minio: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8082 || exit 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 15
+
+  spark-worker-1:
+    build: { context: ./spark, dockerfile: Dockerfile }
+    environment:
+      SPARK_MODE: worker
+      SPARK_MASTER_URL: spark://spark-master:7077
+      SPARK_WORKER_MEMORY: 2G
+      SPARK_WORKER_CORES: 2
+      MINIO_ACCESS_KEY: udpminio
+      MINIO_SECRET_KEY: udpminiopass
+      MINIO_ENDPOINT: http://minio:9000
+    depends_on:
+      spark-master: { condition: service_healthy }
+
+  spark-worker-2:
+    build: { context: ./spark, dockerfile: Dockerfile }
+    environment:
+      SPARK_MODE: worker
+      SPARK_MASTER_URL: spark://spark-master:7077
+      SPARK_WORKER_MEMORY: 2G
+      SPARK_WORKER_CORES: 2
+      MINIO_ACCESS_KEY: udpminio
+      MINIO_SECRET_KEY: udpminiopass
+      MINIO_ENDPOINT: http://minio:9000
+    depends_on:
+      spark-master: { condition: service_healthy }
+
+  # ── Backend Services ────────────────────────────────────────────────────────
+
   api-gateway:
     build: { context: .., dockerfile: backend/api-gateway/Dockerfile }
     env_file: ../.env.example
     environment: { PORT: "8080" }
     ports: ["8080:8080"]
-    depends_on: { rabbitmq: { condition: service_healthy }, postgres: { condition: service_healthy } }
+    depends_on:
+      rabbitmq: { condition: service_healthy }
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
     healthcheck: { test: ["CMD-SHELL", "wget --spider -q http://localhost:8080/health || exit 1"], interval: 10s, timeout: 5s, retries: 10 }
+
   auth-service:
     build: { context: .., dockerfile: backend/auth-service/Dockerfile }
     env_file: ../.env.example
     environment: { PORT: "8081" }
     ports: ["8081:8081"]
-    depends_on: { rabbitmq: { condition: service_healthy }, postgres: { condition: service_healthy } }
+    depends_on:
+      rabbitmq: { condition: service_healthy }
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
     healthcheck: { test: ["CMD-SHELL", "wget --spider -q http://localhost:8081/health || exit 1"], interval: 10s, timeout: 5s, retries: 10 }
+
+  project-service:
+    build: { context: .., dockerfile: backend/project-service/Dockerfile }
+    env_file: ../.env.example
+    environment: { PORT: "8090" }
+    ports: ["8090:8090"]
+    depends_on:
+      rabbitmq: { condition: service_healthy }
+      postgres: { condition: service_healthy }
+      auth-service: { condition: service_healthy }
+    healthcheck: { test: ["CMD-SHELL", "wget --spider -q http://localhost:8090/health || exit 1"], interval: 10s, timeout: 5s, retries: 10 }
+
   connector-service:
     build: { context: .., dockerfile: backend/connector-service/Dockerfile }
     env_file: ../.env.example
     environment: { PORT: "8082" }
     ports: ["8082:8082"]
-    depends_on: { rabbitmq: { condition: service_healthy }, postgres: { condition: service_healthy } }
+    depends_on:
+      rabbitmq: { condition: service_healthy }
+      postgres: { condition: service_healthy }
+      minio: { condition: service_healthy }
     healthcheck: { test: ["CMD-SHELL", "wget --spider -q http://localhost:8082/health || exit 1"], interval: 10s, timeout: 5s, retries: 10 }
+
   ingestion-service:
     build: { context: .., dockerfile: backend/ingestion-service/Dockerfile }
     env_file: ../.env.example
     environment: { PORT: "8083" }
     ports: ["8083:8083"]
-    depends_on: { rabbitmq: { condition: service_healthy }, postgres: { condition: service_healthy } }
+    depends_on:
+      rabbitmq: { condition: service_healthy }
+      postgres: { condition: service_healthy }
+      minio: { condition: service_healthy }
     healthcheck: { test: ["CMD-SHELL", "wget --spider -q http://localhost:8083/health || exit 1"], interval: 10s, timeout: 5s, retries: 10 }
+
+  compute-service:
+    build: { context: .., dockerfile: backend/compute-service/Dockerfile }
+    env_file: ../.env.example
+    environment: { PORT: "8095" }
+    ports: ["8095:8095"]
+    depends_on:
+      rabbitmq: { condition: service_healthy }
+      postgres: { condition: service_healthy }
+      clickhouse: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      spark-master: { condition: service_healthy }
+      kafka: { condition: service_healthy }
+    healthcheck: { test: ["CMD-SHELL", "wget --spider -q http://localhost:8095/health || exit 1"], interval: 10s, timeout: 5s, retries: 10 }
+
   orchestration-service:
     build: { context: .., dockerfile: backend/orchestration-service/Dockerfile }
     env_file: ../.env.example
     environment: { PORT: "8084" }
     ports: ["8084:8084"]
-    depends_on: { rabbitmq: { condition: service_healthy }, postgres: { condition: service_healthy } }
+    depends_on:
+      rabbitmq: { condition: service_healthy }
+      postgres: { condition: service_healthy }
+      kafka: { condition: service_healthy }
     healthcheck: { test: ["CMD-SHELL", "wget --spider -q http://localhost:8084/health || exit 1"], interval: 10s, timeout: 5s, retries: 10 }
+
   metadata-service:
     build: { context: .., dockerfile: backend/metadata-service/Dockerfile }
     env_file: ../.env.example
     environment: { PORT: "8085" }
     ports: ["8085:8085"]
-    depends_on: { rabbitmq: { condition: service_healthy }, postgres: { condition: service_healthy } }
+    depends_on:
+      rabbitmq: { condition: service_healthy }
+      postgres: { condition: service_healthy }
     healthcheck: { test: ["CMD-SHELL", "wget --spider -q http://localhost:8085/health || exit 1"], interval: 10s, timeout: 5s, retries: 10 }
+
   recipe-execution-service:
     build: { context: .., dockerfile: backend/recipe-execution-service/Dockerfile }
     env_file: ../.env.example
     environment: { PORT: "8086" }
     ports: ["8086:8086"]
-    depends_on: { rabbitmq: { condition: service_healthy }, postgres: { condition: service_healthy } }
+    depends_on:
+      rabbitmq: { condition: service_healthy }
+      postgres: { condition: service_healthy }
     healthcheck: { test: ["CMD-SHELL", "wget --spider -q http://localhost:8086/health || exit 1"], interval: 10s, timeout: 5s, retries: 10 }
+
   notebook-execution-service:
     build: { context: .., dockerfile: backend/notebook-execution-service/Dockerfile }
     env_file: ../.env.example
     environment: { PORT: "8087" }
     ports: ["8087:8087"]
-    depends_on: { rabbitmq: { condition: service_healthy }, postgres: { condition: service_healthy } }
+    depends_on:
+      rabbitmq: { condition: service_healthy }
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      jupyter-kernel-gateway: { condition: service_healthy }
     healthcheck: { test: ["CMD-SHELL", "wget --spider -q http://localhost:8087/health || exit 1"], interval: 10s, timeout: 5s, retries: 10 }
+
+  catalog-service:
+    build: { context: .., dockerfile: backend/catalog-service/Dockerfile }
+    env_file: ../.env.example
+    environment: { PORT: "8096" }
+    ports: ["8096:8096"]
+    depends_on:
+      rabbitmq: { condition: service_healthy }
+      postgres: { condition: service_healthy }
+      elasticsearch: { condition: service_healthy }
+    healthcheck: { test: ["CMD-SHELL", "wget --spider -q http://localhost:8096/health || exit 1"], interval: 10s, timeout: 5s, retries: 10 }
+
+  governance-service:
+    build: { context: .., dockerfile: backend/governance-service/Dockerfile }
+    env_file: ../.env.example
+    environment: { PORT: "8097" }
+    ports: ["8097:8097"]
+    depends_on:
+      rabbitmq: { condition: service_healthy }
+      postgres: { condition: service_healthy }
+    healthcheck: { test: ["CMD-SHELL", "wget --spider -q http://localhost:8097/health || exit 1"], interval: 10s, timeout: 5s, retries: 10 }
+
+  ai-service:
+    build: { context: .., dockerfile: backend/ai-service/Dockerfile }
+    env_file: ../.env.example
+    environment: { PORT: "8098" }
+    ports: ["8098:8098"]
+    depends_on:
+      redis: { condition: service_healthy }
+    healthcheck: { test: ["CMD-SHELL", "wget --spider -q http://localhost:8098/health || exit 1"], interval: 10s, timeout: 5s, retries: 10 }
+
   storage-delivery-service:
     build: { context: .., dockerfile: backend/storage-delivery-service/Dockerfile }
     env_file: ../.env.example
     environment: { PORT: "8088" }
     ports: ["8088:8088"]
-    depends_on: { rabbitmq: { condition: service_healthy }, postgres: { condition: service_healthy } }
+    depends_on:
+      rabbitmq: { condition: service_healthy }
+      postgres: { condition: service_healthy }
+      clickhouse: { condition: service_healthy }
+      minio: { condition: service_healthy }
     healthcheck: { test: ["CMD-SHELL", "wget --spider -q http://localhost:8088/health || exit 1"], interval: 10s, timeout: 5s, retries: 10 }
+
   notification-service:
     build: { context: .., dockerfile: backend/notification-service/Dockerfile }
     env_file: ../.env.example
     environment: { PORT: "8089" }
     ports: ["8089:8089"]
-    depends_on: { rabbitmq: { condition: service_healthy }, postgres: { condition: service_healthy } }
+    depends_on:
+      rabbitmq: { condition: service_healthy }
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
     healthcheck: { test: ["CMD-SHELL", "wget --spider -q http://localhost:8089/health || exit 1"], interval: 10s, timeout: 5s, retries: 10 }
-  parsing-service:
-    build: { context: .., dockerfile: python-services/parsing-service/Dockerfile }
-    environment: { PORT: "8091", RABBITMQ_URL: "amqp://udp:udp@rabbitmq:5672" }
-    ports: ["8091:8091"]
-    depends_on: { rabbitmq: { condition: service_healthy } }
-    healthcheck: { test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8091/health')\""], interval: 10s, timeout: 5s, retries: 10 }
-  quality-service:
-    build: { context: .., dockerfile: python-services/quality-service/Dockerfile }
-    environment: { PORT: "8092", RABBITMQ_URL: "amqp://udp:udp@rabbitmq:5672" }
-    ports: ["8092:8092"]
-    depends_on: { rabbitmq: { condition: service_healthy } }
-    healthcheck: { test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8092/health')\""], interval: 10s, timeout: 5s, retries: 10 }
-  normalization-service:
-    build: { context: .., dockerfile: python-services/normalization-service/Dockerfile }
-    environment: { PORT: "8093", RABBITMQ_URL: "amqp://udp:udp@rabbitmq:5672" }
-    ports: ["8093:8093"]
-    depends_on: { rabbitmq: { condition: service_healthy } }
-    healthcheck: { test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8093/health')\""], interval: 10s, timeout: 5s, retries: 10 }
-  profiling-service:
-    build: { context: .., dockerfile: python-services/profiling-service/Dockerfile }
-    environment: { PORT: "8094", RABBITMQ_URL: "amqp://udp:udp@rabbitmq:5672" }
-    ports: ["8094:8094"]
-    depends_on: { rabbitmq: { condition: service_healthy } }
-    healthcheck: { test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8094/health')\""], interval: 10s, timeout: 5s, retries: 10 }
+
+  # ── Frontend Shell ───────────────────────────────────────────────────────────
+
   shell-app:
     build: { context: .., dockerfile: frontend/shell-app/Dockerfile }
     ports: ["3000:3000"]
     depends_on: { api-gateway: { condition: service_healthy } }
     healthcheck: { test: ["CMD-SHELL", "wget --spider -q http://localhost:3000 || exit 1"], interval: 10s, timeout: 5s, retries: 10 }
-  mfe-source-onboarding:
-    build: { context: .., dockerfile: frontend/mfe-source-onboarding/Dockerfile }
-    ports: ["3001:3001"]
-    depends_on: { api-gateway: { condition: service_healthy } }
-    healthcheck: { test: ["CMD-SHELL", "wget --spider -q http://localhost:3001 || exit 1"], interval: 10s, timeout: 5s, retries: 10 }
-  mfe-dataset-explorer:
-    build: { context: .., dockerfile: frontend/mfe-dataset-explorer/Dockerfile }
-    ports: ["3002:3002"]
-    depends_on: { api-gateway: { condition: service_healthy } }
-    healthcheck: { test: ["CMD-SHELL", "wget --spider -q http://localhost:3002 || exit 1"], interval: 10s, timeout: 5s, retries: 10 }
-  mfe-pipeline-builder:
-    build: { context: .., dockerfile: frontend/mfe-pipeline-builder/Dockerfile }
-    ports: ["3003:3003"]
-    depends_on: { api-gateway: { condition: service_healthy } }
-    healthcheck: { test: ["CMD-SHELL", "wget --spider -q http://localhost:3003 || exit 1"], interval: 10s, timeout: 5s, retries: 10 }
-  mfe-data-preparation:
-    build: { context: .., dockerfile: frontend/mfe-data-preparation/Dockerfile }
-    ports: ["3004:3004"]
-    depends_on: { api-gateway: { condition: service_healthy } }
-    healthcheck: { test: ["CMD-SHELL", "wget --spider -q http://localhost:3004 || exit 1"], interval: 10s, timeout: 5s, retries: 10 }
-  mfe-sql-editor:
-    build: { context: .., dockerfile: frontend/mfe-sql-editor/Dockerfile }
-    ports: ["3005:3005"]
-    depends_on: { api-gateway: { condition: service_healthy } }
-    healthcheck: { test: ["CMD-SHELL", "wget --spider -q http://localhost:3005 || exit 1"], interval: 10s, timeout: 5s, retries: 10 }
-  mfe-notebook-studio:
-    build: { context: .., dockerfile: frontend/mfe-notebook-studio/Dockerfile }
-    ports: ["3006:3006"]
-    depends_on: { api-gateway: { condition: service_healthy } }
-    healthcheck: { test: ["CMD-SHELL", "wget --spider -q http://localhost:3006 || exit 1"], interval: 10s, timeout: 5s, retries: 10 }
-  mfe-storage-management:
-    build: { context: .., dockerfile: frontend/mfe-storage-management/Dockerfile }
-    ports: ["3007:3007"]
-    depends_on: { api-gateway: { condition: service_healthy } }
-    healthcheck: { test: ["CMD-SHELL", "wget --spider -q http://localhost:3007 || exit 1"], interval: 10s, timeout: 5s, retries: 10 }
-  mfe-monitoring:
-    build: { context: .., dockerfile: frontend/mfe-monitoring/Dockerfile }
-    ports: ["3008:3008"]
-    depends_on: { api-gateway: { condition: service_healthy } }
-    healthcheck: { test: ["CMD-SHELL", "wget --spider -q http://localhost:3008 || exit 1"], interval: 10s, timeout: 5s, retries: 10 }
+
 volumes:
   postgres-data:
   clickhouse-data:
   minio-data:
+
 networks:
   default:
     name: udp-local
-

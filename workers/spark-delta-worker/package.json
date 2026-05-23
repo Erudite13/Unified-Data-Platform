@@ -1,0 +1,6 @@
+{
+  "name": "@udp/spark-delta-worker",
+  "version": "0.1.0",
+  "private": true,
+  "description": "PySpark Delta Lake transform workers"
+}
